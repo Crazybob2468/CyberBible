@@ -23,6 +23,7 @@ import 'package:cyber_bible_app/models/bible_schema.dart';
 import 'package:cyber_bible_app/models/book.dart';
 import 'package:cyber_bible_app/models/chapter.dart';
 import 'package:cyber_bible_app/models/footnote.dart';
+import 'package:cyber_bible_app/utils/bible_search_index.dart';
 import 'package:cyber_bible_app/models/verse.dart';
 import 'package:cyber_bible_app/utils/usfx_utils.dart';
 
@@ -501,6 +502,36 @@ void writeSqlite(ParseResult result, String outputPath) {
     stdout.write('Building full-text search index...');
     db.execute(BibleSchema.rebuildFts);
     stdout.writeln(' done');
+
+    // Build the optional adjacent-bigram index only for scripts whose module
+    // metadata indicates that whitespace does not reliably separate words.
+    if (BibleSearchIndex.usesBigramIndex(result.bibleInfo.script)) {
+      stdout.write('Building multilingual bigram search index...');
+      final ngramStmt = db.prepare(BibleSchema.insertNgramFts);
+      try {
+        db.execute('BEGIN');
+        try {
+          final verseRows = db.select(
+            'SELECT rowid, text_plain FROM verses ORDER BY rowid',
+          );
+          for (final row in verseRows) {
+            final ngrams = BibleSearchIndex.encodeBigrams(
+              row['text_plain'] as String,
+            );
+            if (ngrams.isNotEmpty) {
+              ngramStmt.execute([row['rowid'], ngrams]);
+            }
+          }
+          db.execute('COMMIT');
+        } catch (error) {
+          db.execute('ROLLBACK');
+          rethrow;
+        }
+      } finally {
+        ngramStmt.close();
+      }
+      stdout.writeln(' done');
+    }
 
     // Report output file size.
     // This is done before setting success = true so that if lengthSync() or

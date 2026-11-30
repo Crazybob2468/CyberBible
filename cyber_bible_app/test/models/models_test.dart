@@ -375,6 +375,12 @@ void main() {
       );
     });
 
+    // Protects the contentless FTS schema used by multilingual modules.
+    test('createStatements includes contentless bigram search index', () {
+      expect(BibleSchema.createNgramFts, contains('verses_ngram_fts'));
+      expect(BibleSchema.createNgramFts, contains("content=''"));
+    });
+
     test('rebuildFts SQL targets verses_fts table', () {
       expect(BibleSchema.rebuildFts, contains('verses_fts'));
     });

@@ -106,6 +106,34 @@ Main parts and sub-parts:
 
 ### Search Engine and Results Display
 
+The Bible module's existing `verses_fts` FTS5 index searches canonical plain
+verse text with SQLite's `unicode61` tokenizer. Step 2.3 supplements it with a
+contentless `verses_ngram_fts` index for script metadata that commonly lacks
+spaces between words. The initial recognized labels include Han/Hani/Hans/Hant
+(including DBL's "Han (Simplified variant)" and "Han (Traditional variant)"),
+Chinese variants, Japanese/Jpan, Thai, Lao/Laoo, Khmer/Khmr, Myanmar/Mymr
+(including "Myanmar (Burmese)"), Burmese, and Tibetan/Tibt. This is a
+metadata-label list, not a claim that every writing system or language has been
+linguistically segmented.
+
+The auxiliary index stores adjacent pairs of Unicode code points from runs of
+letters, combining marks, and numbers. Whitespace and punctuation break runs.
+Letter/number pairs remain as separate Unicode FTS tokens. Pairs containing
+combining marks use fixed-width base-36 tokens so FTS5 does not discard those
+marks. Only canonical `verses.text_plain` is indexed; section headings,
+superscriptions, footnotes, and cross-references remain excluded. The module
+schema is version 3, and existing local databases are migrated by building the
+auxiliary index from their verse rows.
+
+Search query preparation must use the same encoding and match an ordered FTS
+phrase so results represent a contiguous substring. Bigram searches require at
+least two Unicode code points; one-code-point searches must not fall back to a
+full-table scan. The index's storage overhead depends on how often bigrams
+repeat; synthetic estimates vary substantially, so measure it against actual
+no-space-script modules before distributing those modules broadly. Dictionary
+segmentation, stemming, ranking, query APIs, and the results interface are
+separate future work.
+
 ### Bible Library
 - Download current list of all available Bibles
 - Select Bible translation by language, country, vernacular title, translation name, Ethnologue code, etc.

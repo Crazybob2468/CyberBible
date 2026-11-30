@@ -31,7 +31,7 @@ Most Bible apps are either closed-source, require constant internet access, trac
 - **Read the Bible** — beautifully formatted text with paragraphs, poetry, section headers, and verse numbers
 - **Navigate quickly** — jump to any book, chapter, and verse; swipe between chapters
 - **Bookmarks** — save and return to passages
-- **Search** — full-text search across the entire Bible
+- **Search indexing groundwork** — canonical verse text is indexed; the search interface is planned
 - **Footnotes & cross references** — inline markers with tap-to-view
 - **Parallel display** — compare translations side-by-side with versification mapping
 - **Audio Bible** — listen to chapters with text-audio synchronization
