@@ -32,7 +32,7 @@
 ///
 /// | Platform | SQLite backend | Path |
 /// |----------|----------------|------|
-/// | Native (Android, iOS, Windows, macOS, Linux) | sqflite platform plugin | `getApplicationDocumentsDirectory()/user_data.db` |
+/// | Native (Android, iOS, Windows, macOS, Linux) | sqflite_common_ffi (bundled SQLite + FTS5) | `getApplicationDocumentsDirectory()/user_data.db` |
 /// | Flutter Web | sqflite_common_ffi_web (WASM + IndexedDB) | `'user_data.db'` key in IndexedDB |
 ///
 /// The conditional import at the bottom of the import block selects the
@@ -56,8 +56,8 @@ import 'package:path_provider/path_provider.dart'
     show getApplicationDocumentsDirectory;
 import 'package:sqflite/sqflite.dart';
 
-// Conditional import: selects the web factory-setup implementation on
-// Flutter Web (dart.library.io absent) and a no-op stub on native platforms.
+// Conditional import: selects the WebAssembly factory on Web and the bundled
+// SQLite FFI factory on native platforms.
 // The imported symbol is [platformSetupUserDatabaseFactory].
 import 'user_data_service_web.dart'
     if (dart.library.io) 'user_data_service_io.dart' as platform_impl;
@@ -185,9 +185,9 @@ class UserDataService {
 
   /// Internal: opens or creates `user_data.db` and stores the handle in [_db].
   static Future<void> _doOpen() async {
-    // 1. Set the platform-appropriate sqflite factory.
+    // 1. Set the platform-appropriate SQLite factory.
     //    - Web: redirects to sqflite_common_ffi_web (WASM + IndexedDB).
-    //    - Native: no-op; sqflite uses the native factory by default.
+    //    - Native: selects sqflite_common_ffi with bundled SQLite and FTS5.
     await platform_impl.platformSetupUserDatabaseFactory();
 
     // 2. Resolve the database path.

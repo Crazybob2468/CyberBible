@@ -116,6 +116,15 @@ Chinese variants, Japanese/Jpan, Thai, Lao/Laoo, Khmer/Khmr, Myanmar/Mymr
 metadata-label list, not a claim that every writing system or language has been
 linguistically segmented.
 
+FTS5 is a required SQLite capability on every supported platform. Setup probes
+the active SQLite connection before opening the Bible for use, including when
+the database already has the current schema version or does not need a bigram
+index. If the capability is missing, setup stops and the app displays a clear
+error rather than continuing with incomplete search support.
+Native platforms use `sqflite_common_ffi` with its app-bundled SQLite build so
+FTS5 does not depend on the operating system's SQLite version. Web uses its
+WASM-backed SQLite implementation.
+
 The auxiliary index stores adjacent pairs of Unicode code points from runs of
 letters, combining marks, and numbers. Whitespace and punctuation break runs.
 Letter/number pairs remain as separate Unicode FTS tokens. Pairs containing
@@ -124,6 +133,8 @@ marks. Only canonical `verses.text_plain` is indexed; section headings,
 superscriptions, footnotes, and cross-references remain excluded. The module
 schema is version 3, and existing local databases are migrated by building the
 auxiliary index from their verse rows.
+Encoded bigram runs include a reserved separator token, so phrase matching
+cannot bridge across punctuation or whitespace in the source text.
 
 Search query preparation must use the same encoding and match an ordered FTS
 phrase so results represent a contiguous substring. Bigram searches require at

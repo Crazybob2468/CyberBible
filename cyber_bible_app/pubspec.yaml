@@ -16,10 +16,11 @@ dependencies:
     sdk: flutter
   intl: ^0.20.2
   xml: ^6.5.0
-  # sqflite: runtime SQLite access for reading the bundled Bible database.
-  # Added in Step 1.6 so the dependency is ready for the app DB reader layer
-  # introduced in Step 1.7+; BibleSetupService only copies the DB file.
+  # sqflite: shared database API used by Bible and user-data services.
   sqflite: ^2.4.2
+  # sqflite_common_ffi: uses a bundled SQLite 3 build with FTS5 instead of
+  # relying on each device's system SQLite capabilities.
+  sqflite_common_ffi: ^2.3.4
   # path_provider: locates the app's writable Application Support directory on
   # each platform, where the bundled Bible database is copied on first launch.
   path_provider: ^2.1.5
@@ -64,18 +65,10 @@ dev_dependencies:
   # flutter_launcher_icons: generates platform launcher icons from a single
   # source image so Android/iOS/web/desktop stay visually consistent.
   flutter_launcher_icons: ^0.14.4
-  # sqlite3: used by tools/build_bible_db.dart (CLI build tool only, never
-  # ships in the app). On Windows: also requires sqlite3.dll on PATH when
-  # running the build tool — download sqlite-dll-win-x64 from
-  # https://sqlite.org/download.html and place sqlite3.dll in the working
-  # directory. Not needed for the app runtime; sqflite_common_ffi_web loads
-  # the WASM build of sqlite3 separately at runtime.
+  # sqlite3: direct dependency for tools/build_bible_db.dart. Native runtime
+  # SQLite is bundled transitively by sqflite_common_ffi; Web loads its WASM
+  # SQLite build through sqflite_common_ffi_web.
   sqlite3: ^3.3.1
-  # sqflite_common_ffi: provides the databaseFactoryFfi factory used in unit
-  # tests to open real (or in-memory) SQLite databases on Windows/macOS/Linux
-  # without platform channels or a physical device. Tests in
-  # test/services/user_data_service_test.dart depend on this package.
-  sqflite_common_ffi: ^2.3.4
   # path is declared in dependencies (above) and is also used by the build tool.
 
 flutter:

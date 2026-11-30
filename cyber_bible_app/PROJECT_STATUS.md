@@ -31,7 +31,7 @@ Cyber Bible aims to be a high-quality, privacy-respecting Bible study app that c
 |-----------|-----------|
 | Framework | Flutter (Dart) |
 | Bible data format | USFX (XML) from eBible.org |
-| Local storage | SQLite (via `sqflite` / `drift`) |
+| Local storage | SQLite via `sqflite_common_ffi` with bundled FTS5 on native and WASM/IndexedDB on Web |
 | Bible text display | USFX → HTML at runtime (via `flutter_widget_from_html` or WebView) |
 | USFX parsing (build-time) | `package:xml` |
 | State management | TBD (likely Provider or Riverpod) |
@@ -114,6 +114,11 @@ punctuation and whitespace split token runs, and notes, headings,
 superscriptions, and cross-references remain excluded. Search query APIs,
 ranking, UI, and the two-code-point minimum-length message remain Step 2.4
 work; that UI must not fall back to a one-character full-table scan.
+FTS5 is required on every platform, including databases that do not need a
+bigram index; setup probes the active SQLite connection and displays a clear
+error instead of launching with incomplete search support. Bigram phrase
+encoding includes a separator token between searchable runs so matches cannot
+cross punctuation or whitespace boundaries.
 
 The Bible schema is now version 3. Existing local databases build the new index
 during migration before read-only access. The bundled WEB asset remains at
@@ -168,6 +173,19 @@ Step 2.3 migration test also passes in Chrome for Testing 158.0.8127.88 with
 its exactly matched ChromeDriver, exercising the persisted IndexedDB migration
 and read-only reopen. See `docs/web-integration-testing.md` for the repeatable
 browser-test command.
+
+Review follow-up validation: the full Flutter suite passes (314 tests), both
+Dart and Flutter analysis report no issues, and the Web build succeeds.
+Bigram FTS regressions verify that punctuation- and whitespace-separated text
+cannot match as a contiguous phrase. The Android 15/API 35 emulator's system
+SQLite does not provide FTS5 (`no such module: fts5`), confirming that relying
+on the OS library would block setup on this device. Native setup now uses the
+app-bundled `sqflite_common_ffi` SQLite engine; the Android integration test
+passes using that factory and covers the schema-v2-to-v3 migration plus
+punctuation/whitespace boundary matching. The updated browser test adds the
+same punctuation-boundary regression but could not be rerun in this
+environment because a ChromeDriver matching installed Chrome 158.0.8127.38
+was not available.
 
 The rest of this status document retains the previous step-by-step completion
 history and the development roadmap so prior implementation context remains

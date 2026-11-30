@@ -42,7 +42,11 @@ void main() {
       final encodedBigrams = BibleSearchIndex.encodeBigrams('星河草木').split(' ');
       expect(encodedBigrams, hasLength(3));
       expect(encodedBigrams, ['星河', '河草', '草木']);
-      expect(BibleSearchIndex.encodeBigrams('星河 草木').split(' '), hasLength(2));
+      expect(BibleSearchIndex.encodeBigrams('星河 草木').split(' '), [
+        '星河',
+        'zzseparatorzz',
+        '草木',
+      ]);
     });
 
     // Covers supplementary Unicode characters and combining-mark encoding.

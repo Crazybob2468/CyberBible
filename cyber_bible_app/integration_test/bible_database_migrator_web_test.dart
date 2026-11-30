@@ -97,6 +97,12 @@ void main() {
       'verse': '7',
       'text_plain': '星河草木山川',
     });
+    await legacyDatabase.insert('verses', {
+      'book_code': 'GEN',
+      'chapter': 1,
+      'verse': '8',
+      'text_plain': '星河，河草',
+    });
     await legacyDatabase.execute('PRAGMA user_version = 1');
     await legacyDatabase.close();
     legacyDatabase = null;
@@ -134,6 +140,14 @@ void main() {
       ['"${BibleSearchIndex.encodeBigrams('河草木')}"'],
     );
     expect(bigramRows, hasLength(1));
+    final contiguousSubstringRows = await migratedDatabase.rawQuery(
+      'SELECT verses.verse FROM verses_ngram_fts '
+      'JOIN verses ON verses.rowid = verses_ngram_fts.rowid '
+      'WHERE verses_ngram_fts MATCH ? '
+      'ORDER BY verses.verse',
+      ['"${BibleSearchIndex.encodeBigrams('星河草')}"'],
+    );
+    expect(contiguousSubstringRows.map((row) => row['verse']).toList(), ['7']);
 
     // A reopened connection forces the Web SQLite backend to read the
     // migrated database from IndexedDB again, rather than an open handle.

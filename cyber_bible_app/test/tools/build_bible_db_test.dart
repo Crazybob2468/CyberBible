@@ -100,8 +100,11 @@ void main() {
     );
     final databasePath = '${temporaryDirectory.path}/test.db';
     const chapterUsfx =
-        '<p><v id="1"/>星河草木山川'
-        '<f caller="a"><fr>1:1</fr><ft>脚注内容</ft></f><ve/></p>';
+        '<p><v id="1"/>星河，河草<ve/>'
+        '<v id="2"/>星河 河草<ve/>'
+        '<v id="3"/>星河草<ve/>'
+        '<v id="4"/>星河草木山川'
+        '<f caller="a"><fr>1:4</fr><ft>脚注内容</ft></f><ve/></p>';
     final result = builder.ParseResult(
       bibleInfo: const BibleInfo(
         id: 'test-han',
@@ -140,6 +143,17 @@ void main() {
           ['"${BibleSearchIndex.encodeBigrams('河草木')}"'],
         );
         expect(matchingRows, hasLength(1));
+        final contiguousMatches = database.select(
+          'SELECT verses.verse FROM verses_ngram_fts '
+          'JOIN verses ON verses.rowid = verses_ngram_fts.rowid '
+          'WHERE verses_ngram_fts MATCH ? '
+          'ORDER BY verses.verse',
+          ['"${BibleSearchIndex.encodeBigrams('星河草')}"'],
+        );
+        expect(contiguousMatches.map((row) => row['verse']).toList(), [
+          '3',
+          '4',
+        ]);
         final nonContiguousRows = database.select(
           'SELECT rowid FROM verses_ngram_fts '
           'WHERE verses_ngram_fts MATCH ?',

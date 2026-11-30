@@ -6,6 +6,9 @@
 class BibleSearchIndex {
   BibleSearchIndex._();
 
+  /// Token between searchable runs so phrase matching cannot bridge a break.
+  static const String _runBoundaryToken = 'zzseparatorzz';
+
   /// Script names whose text commonly omits spaces between words.
   ///
   /// Both ISO 15924-style names and common language/script labels are included
@@ -83,24 +86,42 @@ class BibleSearchIndex {
     return result;
   }
 
-  /// Serializes [text]'s bigrams as whitespace-separated FTS5 tokens.
+  /// Serializes [text]'s bigrams as FTS5 tokens with explicit run boundaries.
   ///
   /// Letter/number pairs remain readable Unicode tokens. Pairs containing
   /// combining marks use fixed-width base-36 encoding so FTS5 cannot discard
-  /// them. Index construction and query preparation must share this encoding.
-  static String encodeBigrams(String text) => bigrams(text)
-      .map((bigram) {
-        final codePoints = bigram.runes.toList();
-        if (codePoints.every(
-          (codePoint) =>
-              _ftsSafeCodePoint.hasMatch(String.fromCharCode(codePoint)),
-        )) {
-          return bigram;
-        }
-        return 'g${_encodeCodePoint(codePoints[0])}'
-            '${_encodeCodePoint(codePoints[1])}';
-      })
-      .join(' ');
+  /// them. A reserved token separates bigrams from different text runs, so
+  /// phrase matching cannot treat characters across punctuation or whitespace
+  /// as one contiguous substring. Index construction and query preparation
+  /// must share this encoding.
+  static String encodeBigrams(String text) {
+    final encodedRuns = <String>[];
+    for (final match in _searchableRun.allMatches(text)) {
+      final codePoints = match.group(0)!.runes.toList();
+      if (codePoints.length < 2) continue;
+
+      final encodedRun = <String>[];
+      for (var index = 0; index + 1 < codePoints.length; index++) {
+        encodedRun.add(
+          _encodeBigram([codePoints[index], codePoints[index + 1]]),
+        );
+      }
+      encodedRuns.add(encodedRun.join(' '));
+    }
+
+    return encodedRuns.join(' $_runBoundaryToken ');
+  }
+
+  /// Encodes one adjacent code-point pair as a single FTS-safe token.
+  static String _encodeBigram(List<int> codePoints) {
+    if (codePoints.every(
+      (codePoint) => _ftsSafeCodePoint.hasMatch(String.fromCharCode(codePoint)),
+    )) {
+      return String.fromCharCodes(codePoints);
+    }
+    return 'g${_encodeCodePoint(codePoints[0])}'
+        '${_encodeCodePoint(codePoints[1])}';
+  }
 
   /// Encodes one Unicode scalar value into four fixed-width base-36 digits.
   ///
