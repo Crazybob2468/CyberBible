@@ -5,22 +5,45 @@
 /// so users who already installed an earlier app version can use new data APIs.
 library;
 
-import 'package:sqflite/sqflite.dart';
+import 'package:sqflite/sqflite.dart'
+    show Database, DatabaseException, Transaction;
 
 import '../models/bible_schema.dart';
+import '../utils/bible_search_index.dart';
 import '../utils/usfx_utils.dart';
 
 /// Upgrades a Bible database to the current [BibleSchema.version].
 class BibleDatabaseMigrator {
   BibleDatabaseMigrator._();
 
+  /// Confirms that the platform's SQLite backend can create FTS5 tables.
+  ///
+  /// Search indexes are a required part of every Bible database. Perform this
+  /// probe even for current or Latin-script databases so unsupported devices
+  /// fail during setup with an actionable message instead of later at search.
+  static Future<void> ensureFts5Available(Database database) async {
+    try {
+      await database.execute(
+        'CREATE VIRTUAL TABLE temp.cyber_bible_fts5_check USING fts5(value)',
+      );
+      await database.execute('DROP TABLE temp.cyber_bible_fts5_check');
+    } on DatabaseException catch (error) {
+      if (error.toString().toLowerCase().contains('no such module: fts5')) {
+        throw Fts5UnavailableException(error.toString());
+      }
+      rethrow;
+    }
+  }
+
   /// Applies all required schema changes and records the resulting version.
   ///
-  /// Version 2 adds a footnotes table and backfills it from the raw chapter
-  /// USFX already stored in legacy version 1 or unversioned databases. The work
-  /// is performed in one transaction, so an invalid chapter cannot leave a
-  /// partial upgrade.
+  /// Version 2 adds and backfills the footnotes table. Version 3 adds the
+  /// contentless bigram FTS index and populates it for scripts that need it.
+  /// All upgrade work is transactional, so a failed backfill does not leave a
+  /// partially upgraded database.
   static Future<void> ensureCurrent(Database database) async {
+    await ensureFts5Available(database);
+
     final versionRows = await database.rawQuery('PRAGMA user_version');
     final currentVersion = versionRows.single['user_version'] as int;
 
@@ -77,7 +100,75 @@ class BibleDatabaseMigrator {
         await batch.commit(noResult: true);
       }
 
+      // Recreate the auxiliary index so an interrupted or stale unversioned
+      // upgrade cannot leave duplicate or incomplete bigram rows.
+      await transaction.execute('DROP TABLE IF EXISTS verses_ngram_fts');
+      await transaction.execute(BibleSchema.createNgramFts);
+      final metadataRows = await transaction.query(
+        'bible_info',
+        columns: ['script'],
+        limit: 1,
+      );
+      if (metadataRows.isEmpty) {
+        throw StateError('Bible database is missing its translation metadata.');
+      }
+
+      final script = metadataRows.single['script'] as String;
+      if (BibleSearchIndex.usesBigramIndex(script)) {
+        await _populateBigramIndex(transaction);
+      }
+
       await transaction.execute('PRAGMA user_version = ${BibleSchema.version}');
     });
+  }
+
+  /// Inserts the shared bigram encoding for each verse in bounded pages.
+  ///
+  /// The FTS rowid is the source verse rowid, allowing a later search API to
+  /// join a match directly back to its verse without duplicating verse text.
+  static Future<void> _populateBigramIndex(Transaction transaction) async {
+    const pageSize = 500;
+    var offset = 0;
+
+    while (true) {
+      final verseRows = await transaction.rawQuery(
+        'SELECT rowid, text_plain FROM verses '
+        'ORDER BY rowid ASC LIMIT ? OFFSET ?',
+        [pageSize, offset],
+      );
+      if (verseRows.isEmpty) break;
+
+      final batch = transaction.batch();
+      for (final row in verseRows) {
+        final ngrams = BibleSearchIndex.encodeBigrams(
+          row['text_plain'] as String,
+        );
+        if (ngrams.isNotEmpty) {
+          batch.rawInsert(BibleSchema.insertNgramFts, [row['rowid'], ngrams]);
+        }
+      }
+      await batch.commit(noResult: true);
+      offset += verseRows.length;
+    }
+  }
+}
+
+/// Indicates that the active SQLite backend cannot provide the required FTS5.
+class Fts5UnavailableException implements Exception {
+  /// Creates an error that tells the user why Bible setup cannot continue.
+  const Fts5UnavailableException(this.sqliteMessage);
+
+  /// Database message supplied by the platform SQLite driver.
+  final String sqliteMessage;
+
+  /// Explains the required feature and includes the backend's diagnostic.
+  @override
+  String toString() {
+    return 'Bible setup cannot continue because this device\'s SQLite '
+        'library does not provide FTS5, which Cyber Bible requires for '
+        'Bible search. Check for a device software update and try again. '
+        'If FTS5 remains unavailable, this version cannot run on this device; '
+        'it needs an FTS5-enabled SQLite library. '
+        'SQLite reported: $sqliteMessage';
   }
 }

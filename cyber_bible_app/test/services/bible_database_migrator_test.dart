@@ -6,6 +6,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:cyber_bible_app/models/bible_schema.dart';
 import 'package:cyber_bible_app/services/bible_database_migrator.dart';
+import 'package:cyber_bible_app/utils/bible_search_index.dart';
 
 void main() {
   // Use real SQLite through FFI so migration transactions and constraints are
@@ -15,10 +16,20 @@ void main() {
     databaseFactory = databaseFactoryFfi;
   });
 
-  /// Creates a version-1-style database with enough chapters to cross a
-  /// migration page boundary and sample notes at both ends.
-  Future<Database> createLegacyDatabase() async {
+  /// Creates a legacy database with enough chapters and verses to cross the
+  /// migration page boundaries. Version 2 fixtures contain the footnotes table
+  /// that migration step already introduced.
+  Future<Database> createLegacyDatabase({
+    String script = 'Han',
+    int version = 1,
+  }) async {
     final database = await databaseFactory.openDatabase(inMemoryDatabasePath);
+    await database.execute('''
+      CREATE TABLE bible_info (
+        id TEXT PRIMARY KEY,
+        script TEXT NOT NULL
+      )
+      ''');
     await database.execute('CREATE TABLE books (code TEXT PRIMARY KEY)');
     await database.execute('''
       CREATE TABLE chapters (
@@ -28,6 +39,19 @@ void main() {
         PRIMARY KEY (book_code, number)
       )
       ''');
+    await database.execute('''
+      CREATE TABLE verses (
+        book_code TEXT NOT NULL,
+        chapter INTEGER NOT NULL,
+        verse TEXT NOT NULL,
+        text_plain TEXT NOT NULL,
+        PRIMARY KEY (book_code, chapter, verse)
+      )
+      ''');
+    if (version >= 2) {
+      await database.execute(BibleSchema.createFootnotes);
+    }
+    await database.insert('bible_info', {'id': 'test', 'script': script});
     await database.insert('books', {'code': 'GEN'});
     for (var chapter = 1; chapter <= 101; chapter++) {
       final contentUsfx = switch (chapter) {
@@ -46,10 +70,29 @@ void main() {
         'content_usfx': contentUsfx,
       });
     }
-    await database.execute('PRAGMA user_version = 1');
+    for (var verse = 1; verse <= 501; verse++) {
+      await database.insert('verses', {
+        'book_code': 'GEN',
+        'chapter': 1,
+        'verse': '$verse',
+        'text_plain': '星河草木山川',
+      });
+    }
+    if (version >= 2) {
+      await database.insert('footnotes', {
+        'book_code': 'GEN',
+        'chapter': 1,
+        'verse': '1',
+        'ordinal': 0,
+        'caller': 'a',
+        'raw_usfx': '<f caller="a"><ft>Existing note.</ft></f>',
+      });
+    }
+    await database.execute('PRAGMA user_version = $version');
     return database;
   }
 
+  // Covers v1 backfill and ensures a complete n-gram page range is indexed.
   test(
     'adds and backfills ordered footnotes from legacy chapter USFX',
     () async {
@@ -81,8 +124,48 @@ void main() {
 
       final versionRows = await database.rawQuery('PRAGMA user_version');
       expect(versionRows.single['user_version'], BibleSchema.version);
+
+      final bigramRows = await database.rawQuery(
+        'SELECT rowid FROM verses_ngram_fts '
+        'WHERE verses_ngram_fts MATCH ?',
+        ['"${BibleSearchIndex.encodeBigrams('河草木')}"'],
+      );
+      expect(bigramRows, hasLength(501));
     },
   );
+
+  // Prevents word-delimited modules from paying the additional index cost.
+  test('keeps the bigram index empty for word-delimited scripts', () async {
+    final database = await createLegacyDatabase(script: 'Latin');
+    addTearDown(database.close);
+
+    await BibleDatabaseMigrator.ensureCurrent(database);
+
+    final rows = await database.rawQuery(
+      'SELECT rowid FROM verses_ngram_fts '
+      'WHERE verses_ngram_fts MATCH ?',
+      ['"${BibleSearchIndex.encodeBigrams('星河草')}"'],
+    );
+    expect(rows, isEmpty);
+  });
+
+  // Ensures v2 databases receive the new index without repeating old records.
+  test('upgrades a version-2 database without duplicating footnotes', () async {
+    final database = await createLegacyDatabase(version: 2);
+    addTearDown(database.close);
+
+    await BibleDatabaseMigrator.ensureCurrent(database);
+
+    expect(await database.query('footnotes'), hasLength(1));
+    final bigramRows = await database.rawQuery(
+      'SELECT rowid FROM verses_ngram_fts '
+      'WHERE verses_ngram_fts MATCH ?',
+      ['"${BibleSearchIndex.encodeBigrams('河草木')}"'],
+    );
+    expect(bigramRows, hasLength(501));
+    final versionRows = await database.rawQuery('PRAGMA user_version');
+    expect(versionRows.single['user_version'], BibleSchema.version);
+  });
 
   test('is idempotent when upgrading a database more than once', () async {
     final database = await createLegacyDatabase();
@@ -117,6 +200,11 @@ void main() {
       "AND name = 'footnotes'",
     );
     expect(tableRows, isEmpty);
+    final bigramTableRows = await database.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type = 'table' "
+      "AND name = 'verses_ngram_fts'",
+    );
+    expect(bigramTableRows, isEmpty);
     final versionRows = await database.rawQuery('PRAGMA user_version');
     expect(versionRows.single['user_version'], 1);
   });

@@ -31,7 +31,7 @@ Cyber Bible aims to be a high-quality, privacy-respecting Bible study app that c
 |-----------|-----------|
 | Framework | Flutter (Dart) |
 | Bible data format | USFX (XML) from eBible.org |
-| Local storage | SQLite (via `sqflite` / `drift`) |
+| Local storage | SQLite via `sqflite_common_ffi` with bundled FTS5 on native and WASM/IndexedDB on Web |
 | Bible text display | USFX → HTML at runtime (via `flutter_widget_from_html` or WebView) |
 | USFX parsing (build-time) | `package:xml` |
 | State management | TBD (likely Provider or Riverpod) |
@@ -82,7 +82,11 @@ cyber_bible_app/
 
 ## Current Status
 
-**Phase 2 — Step 2.2 Footnotes UI (review and handoff pending)**
+**Phase 2 — Step 2.3 Search indexing (implementation complete; merge pending)**
+
+Step 2.2 (Footnotes UI) was merged to `main` in PR #24. Step 2.3 is
+implemented on the current branch and is marked complete in the roadmap to
+reflect the state it will have when this change is merged into `main`.
 
 Footnote markers are static, compact alphabetic superscripts (A, B, ... Z, AA)
 in the scripture, distinct from verse numbers. The matching lettered note list
@@ -99,10 +103,30 @@ exist in the active translation; reference-like prose remains ordinary text.
 Opening a target passage pushes a reading route so Back returns to the source.
 General cross-reference UI and history remain out of scope.
 
-The Phase 2.1 data layer remains unchanged: the schema is version 2 and the
-bundled WEB database contains 1,854 footnote records. Existing local databases
-are migrated before read-only access, with Web migration coverage in the
-separate Chrome/IndexedDB integration test.
+Search retains the external-content `verses_fts` index for word-delimited
+scripts and adds a contentless `verses_ngram_fts` index for supported scripts
+that commonly omit spaces between words. The initial metadata labels cover
+Han/Hani/Hans/Hant (including DBL's "Han (Simplified variant)" and "Han
+(Traditional variant)"), Chinese variants, Japanese/Jpan, Thai, Lao/Laoo,
+Khmer/Khmr, Myanmar/Mymr (including "Myanmar (Burmese)"), Burmese, and
+Tibetan/Tibt. Bigram tokens come only from canonical verse plain text;
+punctuation and whitespace split token runs, and notes, headings,
+superscriptions, and cross-references remain excluded. Search query APIs,
+ranking, UI, and the two-code-point minimum-length message remain Step 2.4
+work; that UI must not fall back to a one-character full-table scan.
+FTS5 is required on every platform, including databases that do not need a
+bigram index; setup probes the active SQLite connection and displays a clear
+error instead of launching with incomplete search support. Bigram phrase
+encoding includes a separator token between searchable runs so matches cannot
+cross punctuation or whitespace boundaries.
+
+The Bible schema is now version 3. Existing local databases build the new index
+during migration before read-only access. The bundled WEB asset remains at
+schema version 2, uses the Latin script, and contains 1,854 footnote records;
+its normal open path upgrades it to version 3 with an empty bigram index.
+No actual no-space-script module is bundled, and synthetic storage estimates
+vary substantially with bigram repetition; measure a real module before broad
+distribution.
 
 The Phase 1.17 localization foundation is complete. Its searchable catalog contains
 226 language codes; 185 modules are selectable and 41 incomplete, duplicated,
@@ -121,9 +145,11 @@ translation to Step 2.8. Downloadable Bibles planned for a future phase can supp
 own native-language footnote text, but these three app interface messages still
 need separate translation for complete UI coverage.
 
-Validation: all 304 Flutter tests pass, `flutter analyze` and `dart analyze`
+Validation: all 314 Flutter tests pass, `flutter analyze` and `dart analyze`
 report no issues, and the Web build succeeds (with an existing Cupertino font
-warning). Regression tests cover footnote markers in Psalm-style headings,
+warning). The Step 2.3 IndexedDB migration integration test passes using the
+official Chrome for Testing and matching ChromeDriver 158.0.8127.88 on macOS
+ARM64. Regression tests cover footnote markers in Psalm-style headings,
 ordinal alignment when headings are hidden, and heading notes after a verse
 ends in both paragraph and verse-list modes. The prior browser accessibility
 snapshot exposed neither scripture nor verse labels because the invisible verse
@@ -141,11 +167,25 @@ reference button announces and opens Exodus 3. The developer reported an odd
 readout after navigation; its exact cause is not yet established and should be
 investigated in Step 2.8. Physical-device checks, VoiceOver checks, and a
 broader accessibility audit remain outstanding; full accessibility compliance
-is not yet confirmed. The
-browser-backed IndexedDB migration integration test also passed after this
-change using Chrome and ChromeDriver 158.0.8127.38 on macOS ARM64; the local
-runner stops the driver it starts.
-See `docs/web-integration-testing.md` for repeatable browser-test setup.
+is not yet confirmed. The prior browser-backed IndexedDB footnote migration
+test passed using Chrome and ChromeDriver 158.0.8127.38 on macOS ARM64. The
+Step 2.3 migration test also passes in Chrome for Testing 158.0.8127.88 with
+its exactly matched ChromeDriver, exercising the persisted IndexedDB migration
+and read-only reopen. See `docs/web-integration-testing.md` for the repeatable
+browser-test command.
+
+Review follow-up validation: the full Flutter suite passes (314 tests), both
+Dart and Flutter analysis report no issues, and the Web build succeeds.
+Bigram FTS regressions verify that punctuation- and whitespace-separated text
+cannot match as a contiguous phrase. The Android 15/API 35 emulator's system
+SQLite does not provide FTS5 (`no such module: fts5`), confirming that relying
+on the OS library would block setup on this device. Native setup now uses the
+app-bundled `sqflite_common_ffi` SQLite engine; the Android integration test
+passes using that factory and covers the schema-v2-to-v3 migration plus
+punctuation/whitespace boundary matching. The updated browser test adds the
+same punctuation-boundary regression but could not be rerun in this
+environment because a ChromeDriver matching installed Chrome 158.0.8127.38
+was not available.
 
 The rest of this status document retains the previous step-by-step completion
 history and the development roadmap so prior implementation context remains
@@ -183,7 +223,9 @@ is tracked in the report above. Phase 2, Step 2.1 (footnotes data layer) is
 complete. Step 2.2's
 chapter-end footnotes are implemented and the IndexedDB regression passes;
 its remaining accessibility checks are recorded above and broader polish is
-scheduled for Step 2.8. Step 2.3 is next after Step 2.2's review handoff.
+scheduled for Step 2.8. Step 2.2 is merged. Step 2.3 indexing is implemented
+on the current branch; after its Web migration test passes and the change is
+merged into `main`, proceed to Step 2.4 (search query API and UI).
 
 ---
 
@@ -784,8 +826,8 @@ The goal: open the app, pick a book and chapter, and read formatted Bible text.
 | Step | Task | Description |
 |------|------|-------------|
 | 2.1 ✅ | **Footnotes — data layer** | Extract one record per USFX `<f>` element and store it in the Bible database with its book, chapter, exact string verse ID, caller, order within the verse, and complete raw USFX fragment. Notes outside verse milestones use an unambiguous same-chapter `<fr>` label, preserving special verse ID `0`. Add runtime lookup by verse and upgrade older local databases. Keep this step data-only: do not change the reader UI or search-index behavior; footnote text remains excluded from searchable verse text. |
-| 2.2 | **Footnotes — UI** *(review and handoff pending)* | Show static alphabetic superscript markers (A–Z, AA onward) in scripture and list the matching notes after the chapter with their source verses. Present only structurally targeted `<ref>` destinations as separate, full-size buttons after confirming that the book, chapter, and exact verse exist in the active translation. Push the passage so Back returns to the source. General cross-reference data/UI remains Steps 2.5–2.6, and navigation history remains Step 2.7. |
-| 2.3 | **Search — indexing** | Build a full-text search index (SQLite FTS5) for the Bible text at DB creation time. |
+| 2.2 ✅ | **Footnotes — UI** | Show static alphabetic superscript markers (A–Z, AA onward) in scripture and list the matching notes after the chapter with their source verses. Present only structurally targeted `<ref>` destinations as separate, full-size buttons after confirming that the book, chapter, and exact verse exist in the active translation. Push the passage so Back returns to the source. General cross-reference data/UI remains Steps 2.5–2.6, and navigation history remains Step 2.7. |
+| 2.3 ✅ | **Search — indexing** | Keep the external-content FTS5 `unicode61` word index and add a contentless adjacent-code-point bigram index for recognized no-space scripts. Index canonical verse plain text only, migrate existing DBs to schema v3, require two code points for bigram searches, and do not scan the whole verse table for one-character queries. Leave query APIs, ranking, UI, and minimum-length messaging to Step 2.4. |
 | 2.4 | **Search — UI** | Build a search screen with a text input. Display results as a list of matching verses with context. Tapping a result navigates to that verse. |
 | 2.5 | **Cross references — data layer** | Extract cross-reference data from USFX and store in the DB. |
 | 2.6 | **Cross references — UI** | Display cross-reference markers inline. Tapping shows the referenced verse(s) with a link to navigate there. |

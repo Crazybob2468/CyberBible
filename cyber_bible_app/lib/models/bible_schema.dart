@@ -6,7 +6,7 @@ class BibleSchema {
   BibleSchema._();
 
   /// Current schema version. Increment whenever existing databases need upgrades.
-  static const int version = 2;
+  static const int version = 3;
 
   /// SQL to create the verse-associated footnotes table.
   ///
@@ -23,6 +23,14 @@ class BibleSchema {
       PRIMARY KEY (book_code, chapter, verse, ordinal),
       FOREIGN KEY (book_code, chapter)
         REFERENCES chapters(book_code, number)
+    )
+    ''';
+
+  /// SQL to create the contentless index for adjacent Unicode bigrams.
+  static const String createNgramFts = '''
+    CREATE VIRTUAL TABLE IF NOT EXISTS verses_ngram_fts USING fts5(
+      ngrams,
+      content=''
     )
     ''';
 
@@ -92,11 +100,17 @@ class BibleSchema {
       content_rowid='rowid'
     )
     ''',
+
+    createNgramFts,
   ];
 
   /// SQL to populate the FTS index after verses are inserted.
   static const String rebuildFts =
       "INSERT INTO verses_fts(verses_fts) VALUES('rebuild')";
+
+  /// SQL to insert one verse's encoded bigrams into the contentless index.
+  static const String insertNgramFts =
+      'INSERT INTO verses_ngram_fts(rowid, ngrams) VALUES (?, ?)';
 
   /// Indexes for common query patterns.
   static const List<String> createIndexes = [
