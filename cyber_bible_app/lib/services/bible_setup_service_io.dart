@@ -34,6 +34,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart' show openDatabase;
 
 import 'bible_database_migrator.dart';
+import 'sqlite_database_factory_io.dart';
 
 /// Ensures the bundled Bible database file is present in app support storage.
 ///
@@ -53,6 +54,9 @@ Future<String?> platformEnsureReady(
   String subdir,
   String filename,
 ) async {
+  // Use the app-bundled FTS5-capable SQLite before opening the Bible database.
+  initializeSqliteDatabaseFactory();
+
   // getApplicationSupportDirectory is the correct location for app-internal
   // data files on every supported platform. It is NOT user-visible and NOT
   // iCloud-backed on iOS, unlike getApplicationDocumentsDirectory.

@@ -22,6 +22,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart'; // SystemUiOverlayStyle
 
 import '../app_routes.dart';
+import '../services/bible_database_migrator.dart';
 import '../services/bible_service.dart';
 
 // ---------------------------------------------------------------------------
@@ -55,7 +56,14 @@ const _goldDeep = Color(0xFFB8860B);
 ///   - Error:   [BibleService.ensureOpen] threw an exception.
 ///   - Ready:   Database is open; show branding + "Read the Bible" button.
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  /// Creates the home screen with the production database opener by default.
+  ///
+  /// [databaseOpener] allows tests to exercise loading and failure states
+  /// without relying on a particular platform's SQLite implementation.
+  const HomeScreen({super.key, this.databaseOpener});
+
+  /// Optional database opener, used in tests to simulate setup failures.
+  final Future<void> Function()? databaseOpener;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -92,16 +100,19 @@ class _HomeScreenState extends State<HomeScreen> {
     });
 
     try {
-      await BibleService.ensureOpen();
+      await (widget.databaseOpener ?? BibleService.ensureOpen)();
       if (mounted) {
         setState(() => _loading = false);
       }
-    } catch (e) {
+    } catch (error, stackTrace) {
+      debugPrint('Bible database open failed: $error\n$stackTrace');
       if (mounted) {
         final l10n = appLocalizations(context);
         setState(() {
           _loading = false;
-          _errorMessage = l10n.couldNotOpenDatabase;
+          _errorMessage = error is Fts5UnavailableException
+              ? error.toString()
+              : l10n.couldNotOpenDatabase;
         });
       }
     }
@@ -201,8 +212,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _gradientBackground(),
         SafeArea(
           child: Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
               // Frosted-glass card to surface the error on the dark background.
               child: Container(
                 padding: const EdgeInsets.all(24),
