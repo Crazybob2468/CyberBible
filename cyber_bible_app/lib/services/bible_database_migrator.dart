@@ -164,11 +164,10 @@ class Fts5UnavailableException implements Exception {
   /// Explains the required feature and includes the backend's diagnostic.
   @override
   String toString() {
-    return 'Bible setup cannot continue because this device\'s SQLite '
+    return 'Bible setup cannot continue because Cyber Bible\'s SQLite '
         'library does not provide FTS5, which Cyber Bible requires for '
-        'Bible search. Check for a device software update and try again. '
-        'If FTS5 remains unavailable, this version cannot run on this device; '
-        'it needs an FTS5-enabled SQLite library. '
+        'Bible search. Update Cyber Bible or reload and try again. '
+        'If the error continues, report it to the Cyber Bible developers. '
         'SQLite reported: $sqliteMessage';
   }
 }

@@ -119,6 +119,14 @@ bigram index; setup probes the active SQLite connection and displays a clear
 error instead of launching with incomplete search support. Bigram phrase
 encoding includes a separator token between searchable runs so matches cannot
 cross punctuation or whitespace boundaries.
+On Web, the existing home-screen loading and Retry flow shows the specific
+FTS5 setup error if the later IndexedDB database open fails that probe.
+The FTS5 diagnostic remains English, like the native startup error; translating
+and reviewing it is deferred to the broader Phase 2 localization work in 2.8.
+Review follow-up tests simulate missing FTS5 and unrelated SQLite errors,
+verify migration stops before reading the schema, and exercise the home
+screen's loading, error, and retry states, including keyboard retry at 200%
+text scale. The focused tests also pass in Chrome.
 
 The Bible schema is now version 3. Existing local databases build the new index
 during migration before read-only access. The bundled WEB asset remains at
@@ -145,11 +153,11 @@ translation to Step 2.8. Downloadable Bibles planned for a future phase can supp
 own native-language footnote text, but these three app interface messages still
 need separate translation for complete UI coverage.
 
-Validation: all 314 Flutter tests pass, `flutter analyze` and `dart analyze`
+Validation: all 318 Flutter tests pass, `flutter analyze` and `dart analyze`
 report no issues, and the Web build succeeds (with an existing Cupertino font
-warning). The Step 2.3 IndexedDB migration integration test passes using the
-official Chrome for Testing and matching ChromeDriver 158.0.8127.88 on macOS
-ARM64. Regression tests cover footnote markers in Psalm-style headings,
+warning). An earlier version of the Step 2.3 IndexedDB migration integration
+test passed using official Chrome for Testing and matching ChromeDriver
+158.0.8127.88 on macOS ARM64. Regression tests cover footnote markers in Psalm-style headings,
 ordinal alignment when headings are hidden, and heading notes after a verse
 ends in both paragraph and verse-list modes. The prior browser accessibility
 snapshot exposed neither scripture nor verse labels because the invisible verse
@@ -169,12 +177,12 @@ investigated in Step 2.8. Physical-device checks, VoiceOver checks, and a
 broader accessibility audit remain outstanding; full accessibility compliance
 is not yet confirmed. The prior browser-backed IndexedDB footnote migration
 test passed using Chrome and ChromeDriver 158.0.8127.38 on macOS ARM64. The
-Step 2.3 migration test also passes in Chrome for Testing 158.0.8127.88 with
-its exactly matched ChromeDriver, exercising the persisted IndexedDB migration
-and read-only reopen. See `docs/web-integration-testing.md` for the repeatable
-browser-test command.
+earlier Step 2.3 migration test also passed in Chrome for Testing
+158.0.8127.88 with its exactly matched ChromeDriver, exercising the persisted
+IndexedDB migration and read-only reopen. See `docs/web-integration-testing.md`
+for the repeatable browser-test command.
 
-Review follow-up validation: the full Flutter suite passes (314 tests), both
+Review follow-up validation: the full Flutter suite passes (318 tests), both
 Dart and Flutter analysis report no issues, and the Web build succeeds.
 Bigram FTS regressions verify that punctuation- and whitespace-separated text
 cannot match as a contiguous phrase. The Android 15/API 35 emulator's system
@@ -185,7 +193,10 @@ passes using that factory and covers the schema-v2-to-v3 migration plus
 punctuation/whitespace boundary matching. The updated browser test adds the
 same punctuation-boundary regression but could not be rerun in this
 environment because a ChromeDriver matching installed Chrome 158.0.8127.38
-was not available.
+was not available. After the latest error-handling changes, a Flutter Web
+debug run reached the home screen in a browser. The error-state widget tests
+cover keyboard retry and 200% text scaling; a screen-reader check of that
+error state remains outstanding, alongside the broader accessibility audit.
 
 The rest of this status document retains the previous step-by-step completion
 history and the development roadmap so prior implementation context remains

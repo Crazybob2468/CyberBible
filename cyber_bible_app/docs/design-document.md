@@ -123,7 +123,8 @@ index. If the capability is missing, setup stops and the app displays a clear
 error rather than continuing with incomplete search support.
 Native platforms use `sqflite_common_ffi` with its app-bundled SQLite build so
 FTS5 does not depend on the operating system's SQLite version. Web uses its
-WASM-backed SQLite implementation.
+WASM-backed SQLite implementation and reports the specific FTS5 failure in
+the home screen's existing loading and retry flow.
 
 The auxiliary index stores adjacent pairs of Unicode code points from runs of
 letters, combining marks, and numbers. Whitespace and punctuation break runs.
